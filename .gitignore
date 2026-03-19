@@ -30,8 +30,21 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files
+.env
+.env.local
+.env.*
+*.env
+.env.example
+.env.local.example
+
+# logs
+*-debug.log*
+*-error.log*
+firebase-debug.log*
+firestore-debug.log*
+storage-debug.log*
+ui-debug.log*
 
 # vercel
 .vercel
