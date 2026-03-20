@@ -9,6 +9,7 @@ import { createActivity } from '@/lib/firebase/firestore';
 import { encodePolyline } from '@/lib/gpx/parser';
 import { formatDuration, formatDistance, formatPace } from '@/lib/utils';
 import { Timestamp } from 'firebase/firestore';
+import MapView from '@/components/maps/MapView';
 import {
   Play,
   Pause,
@@ -53,11 +54,13 @@ export default function RecordPage() {
 
   // GPS Watch
   const startGPS = useCallback(() => {
-    if (!navigator.geolocation) {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
       setGpsError('Geolocation not supported');
       return;
     }
 
+    setGpsError(''); // Clear previous errors
+    
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         setGpsReady(true);
@@ -78,7 +81,6 @@ export default function RecordPage() {
           };
           store.addTrackPoint(point);
 
-          // Calculate incremental distance and elevation
           if (lastPosRef.current) {
             const R = 6371000;
             const dLat = ((lat - lastPosRef.current.lat) * Math.PI) / 180;
@@ -91,9 +93,7 @@ export default function RecordPage() {
             const d = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
             if (d > 3) {
-              // Ignore jitter < 3m
               distanceRef.current += d;
-
               const elevDiff = elevation - lastPosRef.current.elevation;
               if (elevDiff > 0) elevGainRef.current += elevDiff;
             }
@@ -104,12 +104,19 @@ export default function RecordPage() {
         }
       },
       (err) => {
-        setGpsError(`GPS error: ${err.message}`);
+        console.warn('GPS Error:', err);
+        let msg = 'Unknown GPS error';
+        if (err.code === 1) msg = 'Location permission denied';
+        else if (err.code === 2) msg = 'Location unavailable';
+        else if (err.code === 3) msg = 'GPS signal timeout. Please ensure you have a clear view of the sky.';
+        
+        setGpsError(msg);
+        setGpsReady(false);
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 2000,
-        timeout: 10000,
+        maximumAge: 5000,
+        timeout: 30000, // Increased to 30s
       }
     );
   }, [store]);
@@ -201,32 +208,45 @@ export default function RecordPage() {
       </header>
 
       {/* Map Area */}
-      <div className="flex-1 pt-14 pb-64 relative bg-[#1A1A1A] flex items-center justify-center">
+      <div className="flex-1 pt-14 pb-64 relative bg-[#1A1A1A]">
         {store.currentPosition ? (
-          <div className="text-center">
-            <Navigation className="w-12 h-12 text-[#FF4D00] mx-auto mb-3 animate-pulse" />
-            <p className="font-mono text-sm text-[#888888]">
-              {store.currentPosition.lat.toFixed(5)}, {store.currentPosition.lng.toFixed(5)}
-            </p>
-            {store.trackPoints.length > 0 && (
-              <p className="text-[#FF4D00] text-xs mt-2">
-                {store.trackPoints.length} points recorded
-              </p>
-            )}
-          </div>
+          <MapView 
+            center={store.currentPosition}
+            zoom={16}
+            height="100%"
+            className="absolute inset-0 z-0"
+            markers={[
+              { 
+                lat: store.currentPosition.lat, 
+                lng: store.currentPosition.lng, 
+                color: '#FF4D00' 
+              }
+            ]}
+          />
         ) : (
-          <div className="text-center">
-            {gpsError ? (
-              <>
-                <MapPin className="w-12 h-12 text-red-400 mx-auto mb-3" />
-                <p className="text-red-400 text-sm">{gpsError}</p>
-              </>
-            ) : (
-              <>
-                <div className="w-12 h-12 border-3 border-[#2C2C2C] border-t-[#FF4D00] rounded-full animate-spin mx-auto mb-3" />
-                <p className="text-[#888888] text-sm">Acquiring GPS signal...</p>
-              </>
-            )}
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="text-center">
+              {gpsError ? (
+                <div className="space-y-4">
+                  <MapPin className="w-12 h-12 text-red-500 mx-auto mb-3" />
+                  <p className="text-red-500 font-medium">{gpsError}</p>
+                  <button
+                    onClick={() => {
+                      stopGPS();
+                      startGPS();
+                    }}
+                    className="px-6 py-2 rounded-full bg-[#2C2C2C] text-sm text-[#F5F5F5] hover:bg-[#3C3C3C] transition-colors"
+                  >
+                    Retry Search
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="w-12 h-12 border-3 border-[#2C2C2C] border-t-[#FF4D00] rounded-full animate-spin mx-auto mb-3" />
+                  <p className="text-[#888888] text-sm">Acquiring GPS signal...</p>
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>
